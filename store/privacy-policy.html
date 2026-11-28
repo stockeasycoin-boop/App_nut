@@ -5,41 +5,55 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Plate — Privacy Policy</title>
   <style>
-    body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 1rem;line-height:1.55;color:#222}
-    h1{font-size:1.6rem} h2{font-size:1.1rem;margin-top:1.5rem}
+    :root{
+      --paper:#eeeadf;--ink:#26241f;--muted:#8a8574;--plum:#6b2d5c;--line:#d8d2c1;
+    }
+    body{margin:0;background:var(--paper);color:var(--ink);font-family:system-ui,sans-serif;line-height:1.6}
+    .page{max-width:760px;margin:0 auto;padding:48px 20px 80px}
   </style>
 </head>
 <body>
-  <h1>Privacy Policy — Plate</h1>
-  <p><strong>Last updated:</strong> November 28, 2025</p>
+<div class="page">
+  <header style="display:flex;gap:16px;align-items:center;margin-bottom:24px">
+    <img src="graphics/play-hires-icon-512.png" alt="Plate" width="56" height="56" style="border-radius:12px;border:1px solid var(--line)"/>
+    <div>
+      <div style="font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)">Plate</div>
+      <h1 style="margin:4px 0 0;font-size:26px">Privacy Policy</h1>
+    </div>
+  </header>
+  <p style="color:var(--muted);font-size:13px">Effective 28 Nov 2025 · Android · Package <strong>com.stockeasy.plate</strong></p>
 
-  <p>Plate (“the app”) is a nutrition tracker published as <strong>com.stockeasy.plate</strong>.
-  Nutrition logs, goals, profile, rank/XP data, and your optional API key are stored <strong>only on your device</strong>
-  (browser local storage inside the app). We do not operate a user account or cloud database for Plate.</p>
+  <p><strong>Summary:</strong> No account. Nutrition logs, profile, rank/XP, and your optional Groq API key stay <strong>on your device</strong> only. Optional AI sends food photos, text, or meal prompts to Groq when you use those features.</p>
 
-  <h2>Information you provide</h2>
+  <h2>Information stored on your device</h2>
   <ul>
-    <li>Profile fields (age, height, weight, goals, city, diet preference) — on-device only.</li>
-    <li>Food logs and photos you choose to analyze — on-device only, except when you use AI features below.</li>
-    <li>Groq API key (optional) — stored on-device; used only when you run photo or text analysis or meal suggestions.</li>
+    <li>Profile: age, sex, height, weight, activity, goal, city, diet preference, optional name</li>
+    <li>Daily food logs and nutrition estimates</li>
+    <li>Rank, XP, streak (solo-leveling-style game layer)</li>
+    <li>Optional Groq API key in Settings (localStorage)</li>
   </ul>
 
-  <h2>Third-party services</h2>
-  <p>If you add a Groq API key, the app sends food photos, descriptions, or meal-suggestion prompts to
-  <strong>api.groq.com</strong> using your key. Groq’s terms and privacy policy apply to that traffic.
-  We do not receive or store your key on our servers.</p>
+  <h2>Permissions (Android)</h2>
+  <ul>
+    <li><strong>Internet</strong> — only when you add a Groq key and use photo/text/meal AI</li>
+  </ul>
+  <p>Food photos use the system file picker; we do not request camera or location permissions.</p>
 
-  <h2>Permissions</h2>
-  <p>The Android app uses <strong>Internet</strong> access for Groq when you configure a key. Food photos are
-  selected through the system file picker; we do not require location permissions.</p>
+  <h2>Groq (third party)</h2>
+  <p>When you enable AI features, requests go to <a href="https://groq.com">api.groq.com</a> with your key. See <a href="https://groq.com/privacy-policy">Groq's privacy policy</a>. We do not receive your key or logs on any server we operate.</p>
+
+  <h2>Deletion</h2>
+  <p>Uninstall the app or clear app storage to erase all data.</p>
 
   <h2>Children</h2>
-  <p>The app is not directed at children under 13. Do not use it for medical treatment decisions without professional advice.</p>
+  <p>Not directed at children under 13. Not medical advice.</p>
 
   <h2>Contact</h2>
-  <p>Questions: use the support email listed on your Google Play store listing.</p>
+  <p><a href="mailto:stockeasy.co.in@gmail.com">stockeasy.co.in@gmail.com</a> (same contact as Solo Leveling Fitness listing)</p>
 
-  <h2>Changes</h2>
-  <p>We may update this policy; the “Last updated” date will change. Continued use after changes means you accept the updated policy.</p>
+  <footer style="margin-top:40px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12px">
+    Plate · stockeasy · Last updated 28 Nov 2025
+  </footer>
+</div>
 </body>
 </html>

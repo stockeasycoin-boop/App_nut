@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "sync:android": "npx cap sync android",
-    "build:aab": "bash scripts/build-play-aab.sh"
+    "build:aab": "bash scripts/build-play-aab.sh",
+    "graphics:play": "python scripts/generate-plate-store-graphics.py"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.0.0"

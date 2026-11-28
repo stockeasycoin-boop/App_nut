@@ -21,6 +21,10 @@ Use these answers when filling **App content → Data safety**. Adjust if your r
 
 Plate has **no backend**. The developer does not receive nutrition logs, photos, or API keys. Declare that **you (the developer) do not collect** those types unless you add analytics later.
 
+### Contact (from Solo Leveling Fitness store setup)
+
+Support email for Play listing: **stockeasy.co.in@gmail.com**
+
 ### Third party
 
 - **Groq** — user-initiated API calls when a key is set; link Groq privacy policy in the form if required.

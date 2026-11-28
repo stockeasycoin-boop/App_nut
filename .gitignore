@@ -14,3 +14,5 @@ build/
 *.keystore
 *.apk
 *.aab
+local-builds/
+android/play-upload-certificate.pem

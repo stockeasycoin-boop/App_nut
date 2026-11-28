@@ -3,8 +3,8 @@
 ## Before upload
 
 - [ ] Bump `android/version.properties` (`versionCode` +1 every upload)
-- [ ] Create upload keystore: `bash scripts/generate-upload-keystore.sh`
-- [ ] Copy `android/keystore.properties.example` → `android/keystore.properties` (gitignored)
+- [ ] **Local signing (already done from fitness folder):** `android/plate-upload.keystore` + `android/keystore.properties` (gitignored). See `android/play-signing/README.md` and `store/SOURCE.md`.
+- [ ] Or create a new keystore: `bash scripts/generate-upload-keystore.sh` + copy `keystore.properties.example`
 - [ ] Build AAB: `bash scripts/build-play-aab.sh` **or** GitHub Action **Build Play Store AAB** (with signing secrets)
 - [ ] File: `android/app/build/outputs/bundle/release/app-release.aab`
 
@@ -14,7 +14,7 @@
 - [ ] Create app → package **com.stockeasy.plate**
 - [ ] **Privacy policy URL** — host `store/privacy-policy.html` (GitHub Pages, your site, or raw gist); paste URL in Console
 - [ ] **Store listing** — paste text from `store/listing/en-US/`
-- [ ] **Graphics** — see `store/graphics/README.md`
+- [ ] **Graphics** — upload files from `store/graphics/` (Plate-branded PNGs; see README)
 - [ ] **Content rating** — questionnaire (health/fitness app)
 - [ ] **Data safety** — use `store/data-safety-answers.md`
 - [ ] **Target audience** — 13+ recommended

@@ -1,14 +1,21 @@
-# Play Store graphics
+# Play Store graphics — Plate brand
 
-Upload these in **Play Console → Store presence → Main store listing**.
+All PNGs below use Plate colors (`#eeeadf` paper, `#6b2d5c` plum, macro rings) and show **calories, macros, micronutrients, and meal logging**.
 
-| Asset | Size | File to create |
+## Upload these in Google Play Console
+
+| File | Size | Use |
 | --- | --- | --- |
-| App icon | 512 × 512 PNG | Export from `android/app/src/main/res/` launcher or design matching Plate colors (`#6b2d5c`, `#eeeadf`) |
-| Feature graphic | 1024 × 500 PNG/JPEG | Promotional banner with app name + tagline |
-| Phone screenshots | 2–8 images, min 320px short side | Capture from emulator or device: login, dashboard rings, log food, settings |
+| `play-hires-icon-512.png` | 512×512 | **App icon** |
+| `play-feature-graphic-1024x500.png` | 1024×500 | **Feature graphic** |
+| `phone-screenshot-dashboard-1080x1920.png` | 1080×1920 | Screenshot 1 — calorie ring + macros + micros |
+| `phone-screenshot-log-1080x1920.png` | 1080×1920 | Screenshot 2 — food log + rank/XP |
+| `phone-screenshot-nutrition-1080x1920.png` | 1080×1920 | Screenshot 3 — meal suggestion + protein |
 
-Tips:
-- Use a light or cream background to match the in-app Plate theme.
-- First screenshot should show the calorie ring and “Log food” button.
-- No misleading health claims in graphics.
+## Regenerate
+
+```bash
+python scripts/generate-plate-store-graphics.py
+```
+
+Edit `scripts/generate-plate-store-graphics.py` to tweak copy or colors, then re-run.
