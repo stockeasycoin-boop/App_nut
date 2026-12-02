@@ -151,6 +151,11 @@ label.f{display:block;font-family:var(--mono);font-size:10.5px;text-transform:up
 .hunter-card{padding:14px 16px;}
 .hunter-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;}
 .hunter-rank{font-family:var(--serif);font-size:22px;font-weight:600;color:var(--plum);}
+.tier-bronze{color:#9a6b4a;}
+.tier-silver{color:#6b7280;}
+.tier-gold{color:#b8860b;}
+.tier-platinum{color:#4a6678;}
+.tier-diamond{color:var(--plum);}
 .hunter-meta{font-family:var(--mono);font-size:11px;color:var(--muted);}
 .xp-track{height:8px;border-radius:6px;background:var(--line);overflow:hidden;margin:8px 0;}
 .xp-fill{height:100%;background:var(--plum);border-radius:6px;transition:width .3s;}
@@ -160,22 +165,30 @@ label.f{display:block;font-family:var(--mono);font-size:10.5px;text-transform:up
 .meal-types{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;}
 .meal-chip{border:1px solid var(--line);background:var(--paper);border-radius:999px;padding:6px 10px;font-family:var(--mono);font-size:10.5px;cursor:pointer;}
 .meal-chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink);}
-.source-list{margin:8px 0 0;padding:0;list-style:none;font-size:12.5px;}
-.source-list li{padding:6px 0;border-bottom:1px dashed var(--line);}
-.source-list li:last-child{border-bottom:none;}
+.source-list{margin:8px 0 0;padding:0;list-style:none;}
+.source-row{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-bottom:1px dashed var(--line);}
+.source-row:last-child{border-bottom:none;}
+.source-main{font-size:12.5px;line-height:1.4;}
+.source-explore,.meal-explore{align-self:flex-start;background:var(--ink);color:var(--paper);border:none;border-radius:999px;padding:6px 12px;font-size:11px;font-family:var(--mono);cursor:pointer;}
+.places-list{margin:12px 0 0;padding:0;list-style:none;font-size:13px;}
+.places-list li{padding:10px 0;border-bottom:1px dashed var(--line);}
+.places-list a{color:var(--plum);font-weight:600;}
 .rank-toast{background:#eeedfe;border:1px solid var(--plum);color:var(--plum);border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:14px;}
 </style>
 </head>
 <body>
 <div id="root"></div>
-<script src="lib/plate-backend.js"></script>
+<script src="lib/groq-models.js?v=1"></script>
+<script src="lib/app-secrets.js?v=2"></script>
+<script src="lib/places-client.js?v=3"></script>
+<script src="lib/plate-backend.js?v=9"></script>
 <script>
 (function(){
 
 const API_URL = "https://api.groq.com/openai/v1/chat/completions";
 // Groq's vision-capable model. It's a reasoning model, so we send
 // reasoning_effort:"none" to skip the <think> preamble and get JSON directly.
-const MODEL = "qwen/qwen3.6-27b";
+const MODEL = (window.PLATE_GROQ_VISION_MODEL || 'qwen/qwen3.8-27b');
 
 const MACROS = [
   {key:'protein_g', label:'Protein', color:'#6b2d5c', unit:'g'},
@@ -249,6 +262,8 @@ let state = {
   mealType: null,
   mealSuggestion: null,
   mealLoading: false,
+  placesExplore: null,
+  placesFilter: null,
 };
 
 // ---------- persistence (localStorage) ----------
@@ -319,8 +334,30 @@ function bmiOf(p){
   return Math.round((kg/(m*m))*10)/10;
 }
 
-function getApiKey(){ return localStorage.getItem('dl_api_key') || ''; }
+function getUserApiKey(){ return (localStorage.getItem('dl_api_key') || '').trim(); }
+function getEmbeddedGroqKey(){
+  return (window.PLATE_EMBEDDED_GROQ_KEY && String(window.PLATE_EMBEDDED_GROQ_KEY).trim()) || '';
+}
+function getApiKey(){
+  const user = getUserApiKey();
+  if(user) return user;
+  return getEmbeddedGroqKey();
+}
+function aiAnalysisAvailable(){ return !!getApiKey(); }
 function setApiKey(k){ localStorage.setItem('dl_api_key', k.trim()); }
+
+function isNativeApp(){
+  try{
+    return !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  }catch(e){ return false; }
+}
+function ensureLocalSession(){
+  try{
+    if(!localStorage.getItem('dl_signed_in')){
+      localStorage.setItem('dl_signed_in','1');
+    }
+  }catch(e){}
+}
 
 function computeTotals(entries){
   const t = {};
@@ -516,10 +553,28 @@ function renderProfile(root, isEdit){
   if(cancel) cancel.onclick = ()=>{ state.error=null; state.screen='app'; render(); };
 }
 
+function sanitizeMealBlurb(text){
+  const s = String(text||'').replace(/\s+/g,' ').trim();
+  if(!s) return '';
+  if(/\b(wait,|let'?s |i will |actually,|invalid:|suggesting |must output|constraints|one json)\b/i.test(s)) return '';
+  if(s.length>160) return s.slice(0,157)+'…';
+  return s;
+}
+
+function displayTier(rank){
+  if(window.PlateBackend && PlateBackend.displayTierName) return PlateBackend.displayTierName(rank);
+  const map = { E:'Bronze', D:'Silver', C:'Gold', B:'Platinum', A:'Diamond', S:'Diamond' };
+  return map[rank] || rank || 'Bronze';
+}
+function tierClassName(rank){
+  return 'tier-' + displayTier(rank).toLowerCase();
+}
+
 function hunterCardHtml(totals){
   if(!window.PlateBackend || !state.profile) return '';
   const stats = PlateBackend.getStats();
   const prog = PlateBackend.getXPProgress(stats.totalXP);
+  const rankDef = prog.current;
   const weight = Number(state.profile.weight_kg) || 70;
   const rankTarget = PlateBackend.calculateDailyProteinTarget(weight, stats.rank);
   const consumed = Math.round(totals.protein_g || 0);
@@ -529,12 +584,12 @@ function hunterCardHtml(totals){
     ${rankMsg?`<div class="rank-toast" id="dismissRank">${escapeHtml(rankMsg)}</div>`:''}
     <div class="card hunter-card">
       <div class="hunter-top">
-        <div class="hunter-rank">Rank ${stats.rank}</div>
-        <div class="hunter-meta">${stats.totalXP} XP · ${stats.streakDays}d streak</div>
+        <div class="hunter-rank ${tierClassName(stats.rank)}">${escapeHtml(displayTier(stats.rank))}</div>
+        <div class="hunter-meta">${rankDef.title} · ${stats.totalXP} XP · ${stats.streakDays}d streak</div>
       </div>
       <div class="xp-track"><div class="xp-fill" style="width:${prog.progressPct}%"></div></div>
-      <div class="hunter-meta">${prog.next ? prog.xpIntoRank+' / '+prog.xpNeeded+' XP to Rank '+prog.next.rank : 'Max rank'}</div>
-      <div class="protein-rank-row">Protein vs rank target: ${consumed}g / ${rankTarget}g (Solo Leveling-style multiplier)</div>
+      <div class="hunter-meta">${prog.next ? prog.xpIntoRank+' / '+prog.xpNeeded+' XP to '+displayTier(prog.next.rank) : 'Diamond tier reached'}</div>
+      <div class="protein-rank-row">Protein vs tier target: ${consumed}g / ${rankTarget}g</div>
       <div class="protein-rank-bar"><div class="protein-rank-fill" style="width:${pct}%"></div></div>
     </div>`;
 }
@@ -548,24 +603,29 @@ function mealSuggestionCardHtml(totals){
   const target = PlateBackend.calculateDailyProteinTarget(state.profile.weight_kg, stats.rank);
   const consumed = Math.round(totals.protein_g || 0);
   const s = state.mealSuggestion;
-  const filtered = (profileData.topSources || []).filter(src =>
-    !state.profile.isVegetarian || src.isVegetarian
-  ).slice(0, 4);
+  const filtered = PlateBackend.filterProteinSources(profileData.topSources || [], state.profile).slice(0, 6);
   return `
     <div class="card">
       <div class="section-title">Meal suggestion</div>
-      <div class="sub" style="margin-bottom:8px;">📍 ${escapeHtml(city)} · powered by Groq (same stack as solo-leveling-fitness)</div>
+      <div class="sub" style="margin-bottom:8px;">📍 ${escapeHtml(city)}</div>
       <div class="meal-types">
         ${Object.keys(PlateBackend.MEAL_TYPE_LABELS).map(t=>
           `<button type="button" class="meal-chip${mealType===t?' on':''}" data-meal="${t}">${PlateBackend.MEAL_TYPE_LABELS[t]}</button>`
         ).join('')}
       </div>
       ${state.mealLoading?'<div class="loading-msg">Fetching idea…</div>':''}
-      ${s?`<div class="note-box"><strong>${escapeHtml(s.mealName)}</strong> (~${s.proteinGrams}g protein)<br/>${escapeHtml(s.description||'')}${s.isFallback?'':''}</div>`:''}
-      <button class="ghost-btn" id="fetchMeal" style="margin-top:4px;">${s?'Refresh suggestion':'Get AI meal idea'}</button>
+      ${s?`<div class="note-box"><strong>${escapeHtml(s.mealName)}</strong> (~${s.proteinGrams}g protein)${sanitizeMealBlurb(s.description)?`<br/>${escapeHtml(sanitizeMealBlurb(s.description))}`:''}</div>`:''}
+      ${s && s.mealName && s.mealName !== 'Meal unavailable'?`
+        <button type="button" class="meal-explore" id="exploreMealNearby" style="margin-top:10px;">Explore nearby</button>
+      `:''}
+      <button type="button" class="primary-btn" id="fetchMeal" style="margin-top:12px;margin-bottom:4px;">${s?'Refresh meal':'Get meal'}</button>
       ${filtered.length?`
         <div class="section-title" style="margin-top:14px;">Local protein sources</div>
-        <ul class="source-list">${filtered.map(x=>`<li><strong>${escapeHtml(x.name)}</strong> · ~${x.proteinPerServing}g${x.localTip?' · '+escapeHtml(x.localTip):''}</li>`).join('')}</ul>
+        <div class="source-list">${filtered.map((x,i)=>`
+          <div class="source-row">
+            <div class="source-main"><strong>${escapeHtml(x.name)}</strong> · ~${x.proteinPerServing}g${x.localTip?' · '+escapeHtml(x.localTip):''}</div>
+            <button type="button" class="source-explore" data-source-idx="${i}">Explore nearby</button>
+          </div>`).join('')}</div>
       `:''}
     </div>`;
 }
@@ -582,6 +642,102 @@ function wireHunterAndMeal(totals){
   });
   const fetchBtn = document.getElementById('fetchMeal');
   if(fetchBtn) fetchBtn.onclick = ()=> fetchMealSuggestion(totals);
+
+  const exploreMealBtn = document.getElementById('exploreMealNearby');
+  if(exploreMealBtn && state.mealSuggestion && state.mealSuggestion.mealName){
+    exploreMealBtn.onclick = ()=> openPlacesExploreFromMeal(state.mealSuggestion.mealName);
+  }
+
+  if(!state._proteinSourcesCache) state._proteinSourcesCache = [];
+  const city = state.profile.locationCity || 'Hyderabad';
+  const profileData = PlateBackend.getNutritionProfile(city);
+  state._proteinSourcesCache = PlateBackend.filterProteinSources(profileData.topSources || [], state.profile).slice(0, 6);
+  document.querySelectorAll('.source-explore[data-source-idx]').forEach(btn=>{
+    btn.onclick = ()=>{
+      const idx = Number(btn.getAttribute('data-source-idx'));
+      const src = state._proteinSourcesCache[idx];
+      if(src) openPlacesExplore(src);
+    };
+  });
+}
+
+function openPlacesExploreFromMeal(mealName){
+  const veg = !!(state.profile && state.profile.isVegetarian);
+  const dish = String(mealName || '').trim();
+  const mealType = state.mealType || (window.PlateBackend && PlateBackend.guessMealTypeForNow()) || 'lunch';
+  const mealLabel = (window.PlateBackend && PlateBackend.MEAL_TYPE_LABELS[mealType]) || mealType;
+  const query = veg
+    ? `${dish} ${mealLabel.toLowerCase()} vegetarian restaurant cafe`
+    : `${dish} ${mealLabel.toLowerCase()} restaurant cafe food`;
+  openPlacesExplore({
+    name: dish,
+    placeKind: 'restaurant',
+    placeQuery: query,
+    exploreContext: 'meal',
+  });
+}
+
+async function openPlacesExplore(source){
+  const city = (state.profile && state.profile.locationCity) || 'Hyderabad';
+  const filter = state.placesFilter || (window.PlatePlaces && PlatePlaces.loadPlacesFilter()) || { minReviews: 500, minRating: 4 };
+  state.placesExplore = { source, city, loading: true, places: [], error: null, fallbackUrl: null, filter };
+  state.modal = 'places';
+  render();
+  renderModal();
+  if(!window.PlatePlaces){
+    state.placesExplore.loading = false;
+    state.placesExplore.error = 'Places module not loaded';
+    renderModal();
+    return;
+  }
+  const result = await PlatePlaces.searchNearbyForSource(source, city, filter);
+  state.placesExplore = {
+    source,
+    city,
+    loading: false,
+    places: result.places,
+    error: result.error,
+    fallbackUrl: result.fallbackUrl,
+    filter: result.filter,
+    locationSource: result.locationSource,
+  };
+  renderModal();
+}
+
+function placesSheet(){
+  const ex = state.placesExplore || {};
+  const src = ex.source || {};
+  const filter = ex.filter || { minReviews: 500, minRating: 4 };
+  return `
+    <div class="sheet">
+      <div class="sheet-inner">
+        <button class="close-x" id="closePlaces">&times;</button>
+        <h2>Nearby: ${escapeHtml(src.name || 'Protein source')}</h2>
+        <div class="sub">${escapeHtml(ex.city || '')} · ${src.exploreContext==='meal' || src.placeKind==='restaurant'?'restaurants &amp; cafés':'grocery stores'} · min ${filter.minRating}★ · ${filter.minReviews}+ reviews<br/>
+        ${ex.locationSource==='gps'?'Distances from your location (straight-line; times are estimates).':'Using city center — allow location for distances from you.'}</div>
+        ${ex.loading?'<div class="loading-wrap"><div class="spinner"></div><div class="loading-msg">Finding top-rated spots…</div></div>':''}
+        ${ex.error==='no_key'?`<div class="err-box">No Google Maps API key. Add it in Settings or in <code>app-secrets.js</code>, then allow location when prompted.</div>`:''}
+        ${ex.error && ex.error!=='no_key'?`<div class="err-box">${escapeHtml(ex.error)}</div>`:''}
+        ${!ex.loading && ex.places && ex.places.length?`
+          <ul class="places-list">${ex.places.map(p=>`
+            <li>
+              <strong>${escapeHtml(p.name)}</strong><br/>
+              <span class="sub">${p.distanceLabel?`<strong>${escapeHtml(p.distanceLabel)}</strong> · ~${p.driveMin} min drive · ~${p.walkMin} min walk<br/>`:''}${p.rating?p.rating.toFixed(1)+'★ ':''}${p.reviewCount?p.reviewCount+' reviews · ':''}${escapeHtml(p.address)}</span>
+              ${p.mapsUrl?`<br/><a href="${escapeHtml(p.mapsUrl)}" target="_blank" rel="noopener">Open in Google Maps</a>`:''}
+            </li>`).join('')}</ul>`:''}
+        ${!ex.loading && (!ex.places || !ex.places.length) && ex.fallbackUrl?`
+          <div class="note-box">No places matched your filters nearby. Try lowering min reviews in Settings, or open Google Maps.</div>
+          <a class="primary-btn" style="display:block;text-align:center;text-decoration:none;margin-top:14px;" href="${escapeHtml(ex.fallbackUrl)}" target="_blank" rel="noopener">Search in Google Maps</a>`:''}
+        <button class="ghost-btn" id="closePlacesBtn">Close</button>
+      </div>
+    </div>`;
+}
+
+function wirePlaces(host){
+  const close = ()=>{ state.modal = null; state.placesExplore = null; render(); };
+  host.querySelector('#closePlaces').onclick = close;
+  const b = host.querySelector('#closePlacesBtn');
+  if(b) b.onclick = close;
 }
 
 async function fetchMealSuggestion(totals){
@@ -591,13 +747,16 @@ async function fetchMealSuggestion(totals){
   const stats = PlateBackend.getStats();
   const mealType = state.mealType || PlateBackend.guessMealTypeForNow();
   state.mealType = mealType;
+  const prev = state.mealSuggestion;
   state.mealSuggestion = await PlateBackend.generateMealSuggestion({
     city: state.profile.locationCity || 'Hyderabad',
-    rank: stats.rank,
+    rank: displayTier(stats.rank),
     targetProtein: PlateBackend.calculateDailyProteinTarget(state.profile.weight_kg, stats.rank),
     consumedToday: totals.protein_g || 0,
     isVegetarian: !!state.profile.isVegetarian,
     mealType,
+    avoidMeal: prev && !prev.isFallback ? prev.mealName : '',
+    requestId: String(Date.now()),
   }, getApiKey());
   state.mealLoading = false;
   render();
@@ -817,11 +976,15 @@ function renderModal(){
   } else if(state.modal==='add'){
     host.innerHTML = addSheet();
     wireAdd(host);
+  } else if(state.modal==='places'){
+    host.innerHTML = placesSheet();
+    wirePlaces(host);
   }
 }
 
 function closeModal(){
   state.modal = null;
+  state.placesExplore = null;
   state.addStep = 'choose';
   state.draftText = '';
   state.draftImageBase64 = null;
@@ -834,7 +997,10 @@ function closeModal(){
 
 function settingsSheet(){
   const g = state.goals || DEFAULT_GOALS;
-  const key = getApiKey();
+  const key = getUserApiKey();
+  const pf = state.placesFilter || { minReviews: 500, minRating: 4 };
+  let mapsKey = '';
+  try{ mapsKey = (localStorage.getItem('dl_google_maps_key') || '').trim(); }catch(e){}
   const rows = (fields)=>fields.map(f=>`
     <div class="goal-row">
       <span class="gname">${f.label} (${f.unit})</span>
@@ -846,7 +1012,7 @@ function settingsSheet(){
       <div class="sheet-inner">
         <button class="close-x" id="closeSettings">&times;</button>
         <h2>Settings</h2>
-        <div class="sub">Your profile, API key and daily targets. Everything stays on this device.</div>
+        <div class="sub">Profile, optional API key, and daily targets. All data is saved on this device (local storage) — nothing is uploaded to a Plate server.</div>
 
         <label class="f">Profile</label>
         <div class="prof-box">
@@ -862,9 +1028,26 @@ function settingsSheet(){
           </button>
         </div>
 
-        <label class="f">Groq API key (free &mdash; powers photo &amp; text analysis)</label>
-        <input type="password" id="apiKeyInput" value="${escapeHtml(key)}" placeholder="gsk_..."/>
-        <div class="sub" style="margin-top:6px;">Free at console.groq.com &rarr; API Keys (no credit card needed). Without a key, manual entry still works.</div>
+        <label class="f">Groq API key (optional)</label>
+        <input type="password" id="apiKeyInput" value="${escapeHtml(key)}" placeholder="Leave blank to use the app default key"/>
+        <div class="sub" style="margin-top:6px;">Photo, description, and meal ideas call api.groq.com over HTTPS. Your key stays on this phone only. Leave blank to use the app&rsquo;s default key (set in app-secrets.js at build time).</div>
+
+        <label class="f">Google Maps / Places (optional)</label>
+        <input type="password" id="mapsKeyInput" value="${escapeHtml(mapsKey)}" placeholder="Leave blank for app default"/>
+        <div class="sub" style="margin-top:6px;">Powers <strong>Explore nearby</strong> for protein sources. See docs/GOOGLE_MAPS_SETUP.md. Build default: <code>PLATE_GOOGLE_MAPS_API_KEY</code> in app-secrets.js.</div>
+        <div class="grid2" style="margin-top:8px;">
+          <div>
+            <label class="f">Min rating</label>
+            <input type="number" id="places-min-rating" step="0.1" min="1" max="5" value="${pf.minRating}"/>
+          </div>
+          <div>
+            <label class="f">Min reviews</label>
+            <input type="number" id="places-min-reviews" step="1" min="0" value="${pf.minReviews}"/>
+          </div>
+        </div>
+
+        <label class="f">Daily targets</label>
+        <div class="sub" style="margin-bottom:8px;">Numbers come from your <strong>profile</strong> (Mifflin&ndash;St Jeor BMR, activity, and goal) when you tap &ldquo;Calculate my targets&rdquo;. You can override any value below; overrides are saved on this device.</div>
 
         <label class="f">Calories</label>
         <input type="number" id="goal-calories" value="${g.calories}"/>
@@ -897,6 +1080,15 @@ function wireSettings(host){
   };
   host.querySelector('#saveGoals').onclick = ()=>{
     setApiKey(host.querySelector('#apiKeyInput').value);
+    try{
+      localStorage.setItem('dl_google_maps_key', (host.querySelector('#mapsKeyInput').value || '').trim());
+    }catch(e){}
+    const pf = {
+      minRating: Number(host.querySelector('#places-min-rating').value) || 4,
+      minReviews: Number(host.querySelector('#places-min-reviews').value) || 0,
+    };
+    state.placesFilter = pf;
+    if(window.PlatePlaces) PlatePlaces.savePlacesFilter(pf);
     const g = {};
     g.calories = Number(host.querySelector('#goal-calories').value)||DEFAULT_GOALS.calories;
     [...MACROS, ...LIMIT_FIELDS, ...MICROS].forEach(f=>{
@@ -914,14 +1106,14 @@ function wireSettings(host){
 
 function addSheet(){
   if(state.addStep==='choose'){
-    const hasKey = !!getApiKey();
+    const hasKey = aiAnalysisAvailable();
     return `
       <div class="sheet">
         <div class="sheet-inner">
           <button class="close-x" id="closeAdd">&times;</button>
           <h2>Log food</h2>
           <div class="sub">Snap a photo, describe it, or key in the numbers yourself.</div>
-          ${hasKey?'':'<div class="err-box" style="margin-bottom:12px;">No API key set &mdash; photo and description analysis won\'t work until you add one in Settings (gear icon). Manual entry works without it.</div>'}
+          ${hasKey?'':'<div class="err-box" style="margin-bottom:12px;">No Groq API key is available &mdash; add your own in Settings (gear icon), or paste the shared key into <code>app-secrets.js</code> before building the app. Manual entry always works.</div>'}
           <div class="choice-row">
             <label class="choice">
               <span class="ic">&#128248;</span>
@@ -1074,8 +1266,8 @@ function resizeImage(file){
 
 async function handlePhoto(file){
   if(!file) return;
-  if(!getApiKey()){
-    state.error = 'Add your API key in Settings first, or use manual entry.';
+  if(!aiAnalysisAvailable()){
+    state.error = 'No Groq API key available. Add one in Settings or use manual entry.';
     render();
     return;
   }
@@ -1162,8 +1354,8 @@ async function analyzeDescription(){
     render();
     return;
   }
-  if(!getApiKey()){
-    state.error = 'Add your API key in Settings first, or use manual entry.';
+  if(!aiAnalysisAvailable()){
+    state.error = 'No Groq API key available. Add one in Settings or use manual entry.';
     render();
     return;
   }
@@ -1214,7 +1406,9 @@ if(window.PlateBackend){
   }
   state.mealType = PlateBackend.guessMealTypeForNow();
 }
-// Returning users land straight in the app; the login screen is the first-run gate.
+if(window.PlatePlaces) state.placesFilter = PlatePlaces.loadPlacesFilter();
+if(isNativeApp()) ensureLocalSession();
+// Local session on device — no cloud account; returning users skip login.
 state.screen = localStorage.getItem('dl_signed_in') ? 'app' : 'login';
 if(state.screen === 'app' && !state.profile) state.screen = 'profile';
 render();
