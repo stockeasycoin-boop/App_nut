@@ -264,6 +264,7 @@ let state = {
   mealLoading: false,
   placesExplore: null,
   placesFilter: null,
+  dietWarning: null,
 };
 
 // ---------- persistence (localStorage) ----------
@@ -992,6 +993,7 @@ function closeModal(){
   state.draftEntry = null;
   state.portion = 1;
   state.error = null;
+  state.dietWarning = null;
   render();
 }
 
@@ -1196,6 +1198,7 @@ function addSheet(){
           <div class="grid2">
             ${MICROS.map(m=>`<div><label class="f">${m.label} (${m.unit})</label><input type="number" id="f-${m.key}" value="${e[m.key]||0}"/></div>`).join('')}
           </div>
+          ${state.dietWarning?`<div class="err-box">${escapeHtml(state.dietWarning)}</div>`:''}
           ${state.error?`<div class="err-box">${state.error}</div>`:''}
           <button class="primary-btn" id="logIt">Add to log</button>
           <button class="ghost-btn" id="backChoose">&larr; Start over</button>
@@ -1289,11 +1292,34 @@ async function handlePhoto(file){
   }
 }
 
+const NON_VEG_FOOD_NAME = /\b(mutton|chicken|fish|meat|keema|beef|pork|lamb|prawn|shrimp|omelette|omelet|tandoori chicken|butter chicken|egg\b|eggs\b|seafood|crab)\b/i;
+
+function isVegetarianProfile(){
+  return !!(state.profile && state.profile.isVegetarian);
+}
+
+function looksLikeNonVegLabel(name){
+  return NON_VEG_FOOD_NAME.test(String(name || ''));
+}
+
 function buildPrompt(){
-  return `You are a nutrition estimation assistant. Estimate the nutrition content of the food shown/described.
+  const veg = isVegetarianProfile();
+  const dietBlock = veg ? `
+USER DIET: VEGETARIAN (Indian style — no meat, fish, or eggs).
+Identify what is actually in the image. Common veg meals: dal/sambar, paneer dishes, vegetable curries, rice, roti/chapati, idli, dosa, upma, poha, salad, chole, rajma, curd rice, mixed veg.
+Do NOT label paneer, tofu, soy, potato, cauliflower, or mushroom dishes as chicken or meat.
+Only use a meat/fish/egg name if flesh or eggs are clearly and unambiguously visible. When unsure between paneer and chicken, choose the vegetarian name and note "paneer" or "veg" in the name.
+` : `
+Estimate what is actually visible, including meat, fish, or eggs if present.
+`;
+  return `You are a nutrition estimation assistant for Indian and everyday home meals.${dietBlock}
 Respond with ONLY a raw JSON object (no markdown fences, no commentary) matching exactly this schema:
 {"name": string, "calories": number, "protein_g": number, "carbs_g": number, "fat_g": number, "fiber_g": number, "sugar_g": number, "sodium_mg": number, "vitamin_c_mg": number, "vitamin_a_mcg": number, "calcium_mg": number, "iron_mg": number, "potassium_mg": number}
 All numeric fields are your best-effort estimate for the total visible/described portion, using standard nutrition references. Use 0 if truly negligible. Keep "name" short (a few words).`;
+}
+
+function buildVegRetryHint(){
+  return `CORRECTION: The user is VEGETARIAN. Your answer must not be chicken, mutton, fish, or egg unless clearly visible in the photo. Re-examine the image for dal, paneer, vegetables, rice, bread, or South Indian veg items and return updated JSON only.`;
 }
 
 function parseJsonResponse(text){
@@ -1307,7 +1333,7 @@ function parseJsonResponse(text){
   return JSON.parse(cleaned.slice(start, end+1));
 }
 
-async function callVisionModel(content, errorReturnStep){
+async function callVisionModel(content, errorReturnStep, isRetry){
   try{
     const response = await fetch(API_URL, {
       method:"POST",
@@ -1321,7 +1347,15 @@ async function callVisionModel(content, errorReturnStep){
         temperature: 0.2,
         reasoning_effort: "none",
         response_format: {type: "json_object"},
-        messages:[{ role:"user", content }]
+        messages: [
+          {
+            role: 'system',
+            content: isVegetarianProfile()
+              ? 'The user is VEGETARIAN (no meat, fish, eggs). Prefer accurate veg Indian dish names in JSON name field.'
+              : 'Identify food accurately from the image or text.',
+          },
+          { role: 'user', content },
+        ],
       })
     });
     if(response.status===401){
@@ -1337,7 +1371,22 @@ async function callVisionModel(content, errorReturnStep){
     const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
     if(!text) throw new Error('no response');
     const parsed = parseJsonResponse(text);
-    state.draftEntry = normalizeParsed(parsed);
+    const entry = normalizeParsed(parsed);
+    if (!isRetry && isVegetarianProfile() && looksLikeNonVegLabel(entry.name)) {
+      const retryContent = Array.isArray(content)
+        ? content.filter((p) => p.type !== 'text').concat({
+            type: 'text',
+            text: buildPrompt() + '\n\n' + buildVegRetryHint(),
+          })
+        : buildPrompt() + '\n\n' + buildVegRetryHint() + '\n\n' + String(content);
+      state.dietWarning = null;
+      return callVisionModel(retryContent, errorReturnStep, true);
+    }
+    state.draftEntry = entry;
+    state.dietWarning =
+      isVegetarianProfile() && looksLikeNonVegLabel(entry.name)
+        ? 'This name looks non-vegetarian but your profile is veg. Please fix the food name before saving.'
+        : null;
     state.error = null;
     state.addStep = 'confirm';
   }catch(e){
